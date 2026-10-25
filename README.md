@@ -102,9 +102,27 @@ traffic-monitor/
 
 ### 0. 安装依赖
 
+**先进入项目目录**，并且用 `python -m pip` 而不是裸 `pip`：
+
 ```bat
-pip install -r requirements.txt
+cd /d E:\网络项目\traffic-monitor
+python -m pip install -r requirements.txt
 ```
+
+> 两个常见坑：
+>
+> 1. **不在项目目录里跑** —— 报 `Could not open requirements file: [Errno 2] No such file
+>    or directory: 'requirements.txt'`。要么先 `cd /d 项目目录`，要么写全路径
+>    `python -m pip install -r E:\网络项目\traffic-monitor\requirements.txt`。
+> 2. **`pip` 和 `python` 不是同一个解释器** —— 这台机器上 `pip` 可能来自 conda、
+>    `python` 可能是另一个版本，装进去的包运行项目时根本看不到。用
+>    `python -m pip` 能保证「装给谁、就用谁」。装完验证：
+>
+>    ```bat
+>    python -c "import flask, psutil, scapy; print(flask.__version__)"
+>    ```
+>
+>    想看项目实际会用哪个解释器：`python collector\main.py --check`。
 
 > Windows 抓包还需要 **Npcap**（[下载](https://npcap.com/)），安装时务必勾选
 > **"Install Npcap in WinPcap API-compatible Mode"**，否则 scapy 找不到网卡。
@@ -253,6 +271,8 @@ python benchmarks\bench.py --json bench.json   :: 导出 JSON 写报告
 | 现象 | 原因与处理 |
 | --- | --- |
 | 页面显示"采集服务未连接" | 采集端没起/端口不对：先 `python collector\main.py --check` 自检 |
+| `Could not open requirements file` | 没在项目目录里执行。`cd /d E:\网络项目\traffic-monitor` 后再装 |
+| 装完依赖仍报 `No module named 'flask'` | `pip` 与 `python` 不是同一个解释器，改用 `python -m pip install -r requirements.txt` |
 | 实时图表一直为 0 | 没有管理员权限（`--check` 会明确提示）或 Npcap 没装/没勾 WinPcap 兼容模式 |
 | 归属率偏低、未归属流量多 | 正常现象：QUIC、DNS、UDP 短连接没有对应 TCP 端口。`系统状态`页会列出未归属最多的端口 |
 | 断网规则不生效 | 采集端必须管理员运行；目标进程若由子进程转发（如 `msedgewebview2.exe`），要把子进程一并加规则 |
