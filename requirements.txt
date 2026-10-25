@@ -1,0 +1,14 @@
+# 运行依赖（Python 3.9+，Windows 10/11 64 位）
+# 安装：pip install -r requirements.txt
+#
+# 说明：
+#   * psutil  —— 读取进程名/可执行文件路径、建立端口与 PID 的映射
+#   * scapy   —— 抓包（Windows 上依赖 Npcap，需勾选 WinPcap API 兼容模式）
+#   * flask   —— Web 前端（后台采集进程不依赖它，两个进程可分开部署）
+#
+# 测试与基准**不需要**额外依赖：全部基于标准库 unittest，抓包与防火墙
+# 都做了可注入替身，因此没有 pytest / mock 之类的开发依赖。
+
+psutil>=5.9.0
+scapy>=2.5.0
+Flask>=2.3.0

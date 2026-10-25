@@ -1,234 +1,247 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>进程流量监控助手</title>
-<!-- ECharts：建议下载 echarts.min.js 放到 static 文件夹（离线演示需要） -->
-<script src="/static/echarts.min.js"></script>
-<style>
-  * { margin:0; padding:0; box-sizing:border-box; }
-  body { font-family:"Microsoft YaHei",sans-serif; background:#f0f2f5; }
-  .header { background:#1f2d3d; color:#fff; padding:16px 24px; font-size:20px; }
-  .tabs { display:flex; gap:8px; padding:12px 24px; background:#fff;
-          border-bottom:1px solid #e4e7ed; }
-  .tab { padding:8px 20px; cursor:pointer; border-radius:4px; font-size:14px; }
-  .tab.active { background:#409eff; color:#fff; }
-  .content { padding:20px 24px; }
-  .card { background:#fff; border-radius:8px; padding:16px;
-          margin-bottom:16px; box-shadow:0 1px 4px rgba(0,0,0,.08); }
-  .chart { width:100%; height:420px; }
-  table { width:100%; border-collapse:collapse; font-size:14px; }
-  th,td { padding:8px 12px; border-bottom:1px solid #ebeef5; text-align:left; }
-  th { background:#f5f7fa; }
-  input,select,button { padding:8px 12px; border:1px solid #dcdfe6;
-                        border-radius:4px; font-size:14px; }
-  button { background:#409eff; color:#fff; border:none; cursor:pointer; }
-  button.danger { background:#f56c6c; }
-  .alert-item { padding:10px; border-left:4px solid #e6a23c;
-                background:#fdf6ec; margin-bottom:8px; border-radius:4px; }
-  .hidden { display:none; }
-</style>
+<link rel="icon" href="/favicon.ico" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-<div class="header">🖥️ 进程流量监控助手</div>
 
-<div class="tabs">
-  <div class="tab active" onclick="switchTab('realtime',this)">实时监控</div>
-  <div class="tab" onclick="switchTab('history',this)">历史查询</div>
-  <div class="tab" onclick="switchTab('rules',this)">规则管理</div>
-  <div class="tab" onclick="switchTab('alerts',this)">告警记录</div>
-</div>
-
-<div class="content">
-  <!-- 实时监控 -->
-  <div id="tab-realtime">
-    <div class="card"><div id="rt-chart" class="chart"></div></div>
+<header class="topbar">
+  <div class="brand">
+    <h1>进程流量监控助手</h1>
+    <span class="ver">v{{ version }} · 协议 v{{ protocol }}</span>
   </div>
+  <div class="spacer"></div>
+  <span class="pill" id="statusPill"><span class="dot"></span>连接中…</span>
+  <span class="pill">采样 {{ poll_seconds }} 秒</span>
+</header>
 
-  <!-- 历史查询 -->
-  <div id="tab-history" class="hidden">
-    <div class="card">
-      选择日期:
-      <select id="date-select"></select>
-      <button onclick="loadHistory()">查询</button>
-      <button onclick="exportCsv()" style="background:#67c23a">导出CSV</button>
+<nav class="tabs">
+  <button data-tab="realtime" class="active">实时流量</button>
+  <button data-tab="history">历史分析</button>
+  <button data-tab="rules">配额规则</button>
+  <button data-tab="system">系统状态</button>
+</nav>
+
+<main>
+  <div class="banner" id="banner"></div>
+
+  <!-- ============================ 实时 ============================ -->
+  <section class="tab active" id="tab-realtime">
+    <div class="grid c4" style="margin-bottom:14px">
+      <div class="card">
+        <h2>总下行速率</h2>
+        <div class="metric down" id="rtIn">—</div>
+        <div class="metric-sub">所有进程入向流量之和</div>
+      </div>
+      <div class="card">
+        <h2>总上行速率</h2>
+        <div class="metric up" id="rtOut">—</div>
+        <div class="metric-sub">所有进程出向流量之和</div>
+      </div>
+      <div class="card">
+        <h2>活跃进程</h2>
+        <div class="metric" id="rtCount">—</div>
+        <div class="metric-sub" id="rtSample">本采样周期内有流量的进程数</div>
+      </div>
+      <div class="card">
+        <h2>流量归属率</h2>
+        <div class="metric" id="rtAttr">—</div>
+        <div class="metric-sub">成功映射到进程的字节占比</div>
+      </div>
     </div>
-    <div class="card"><div id="his-chart" class="chart"></div></div>
-        <div class="card"><div id="hour-chart" class="chart"></div></div>
-    <div class="card" id="his-table-wrap"></div>
-  </div>
 
-  <!-- 规则管理 -->
-  <div id="tab-rules" class="hidden">
-    <div class="card">
-      <input id="rule-name" placeholder="进程名 (如 chrome.exe)" style="width:220px">
-      <input id="rule-quota" placeholder="配额 (MB)" type="number" style="width:120px">
-      <select id="rule-action">
-        <option value="alert">超配额仅告警</option>
-        <option value="block">超配额断网</option>
-      </select>
-      <button onclick="addRule()">添加规则</button>
+    <div class="card" style="margin-bottom:14px">
+      <h2>实时速率曲线 <span class="hint">最近 60 个采样点</span>
+        <span class="spacer" style="flex:1"></span>
+        <span class="hint" id="rtClock"></span>
+        <button class="btn tiny" id="btnRefreshRt">刷新</button>
+      </h2>
+      <div class="chart" id="rtChart"></div>
     </div>
-    <div class="card" id="rules-table-wrap"></div>
-  </div>
 
-  <!-- 告警记录 -->
-  <div id="tab-alerts" class="hidden">
-    <div class="card" id="alerts-wrap"><p>暂无告警</p></div>
-  </div>
-</div>
+    <div class="card">
+      <h2>进程实时排行 <span class="hint">按下行 + 上行速率倒序，单位 B/s</span></h2>
+      <div class="scroll">
+        <table class="dense">
+          <thead>
+            <tr>
+              <th>进程</th>
+              <th class="num">下行速率</th>
+              <th class="num">上行速率</th>
+              <th class="num">合计</th>
+              <th class="num">窗口下行</th>
+              <th class="num">窗口上行</th>
+            </tr>
+          </thead>
+          <tbody id="rtTable">
+            <tr><td colspan="6" class="empty">正在获取数据…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ 历史 ============================ -->
+  <section class="tab" id="tab-history">
+    <div class="toolbar">
+      <label for="hdate">选择日期</label>
+      <input type="date" id="hdate">
+      <button class="btn" id="btnQuery">查询</button>
+      <button class="btn" id="btnExport">导出 CSV</button>
+      <span class="spacer" style="flex:1"></span>
+      <span class="muted" id="hDateLabel"></span>
+    </div>
+
+    <div class="grid c4" style="margin-bottom:14px">
+      <div class="card"><h2>总流量</h2><div class="metric" id="hTotal">—</div></div>
+      <div class="card"><h2>下行合计</h2><div class="metric down" id="hDown">—</div></div>
+      <div class="card"><h2>上行合计</h2><div class="metric up" id="hUp">—</div></div>
+      <div class="card"><h2>进程数</h2><div class="metric" id="hProc">—</div></div>
+    </div>
+
+    <div class="grid c2" style="margin-bottom:14px">
+      <div class="card">
+        <h2>24 小时流量趋势</h2>
+        <div class="chart" id="hChart"></div>
+      </div>
+      <div class="card">
+        <h2>协议分布 <span class="hint">TCP / UDP</span></h2>
+        <div id="hProto"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <h2>流量 TOP 10</h2>
+      <div id="hTop"></div>
+    </div>
+
+    <div class="card hidden" id="drillCard" style="margin-bottom:14px">
+      <h2><span id="drillTitle">进程详情</span>
+        <span class="spacer" style="flex:1"></span>
+        <button class="btn tiny" id="btnDrillClose">关闭</button>
+      </h2>
+      <div class="grid c2">
+        <div class="chart" id="drillChart"></div>
+        <div id="drillProto"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>进程明细 <span class="hint">点击任意一行查看该进程逐小时趋势</span></h2>
+      <div class="scroll tall">
+        <table class="dense">
+          <thead>
+            <tr>
+              <th>进程</th>
+              <th class="num">下行</th>
+              <th class="num">上行</th>
+              <th class="num">合计</th>
+              <th class="num">下行包</th>
+              <th class="num">上行包</th>
+              <th>可执行文件</th>
+            </tr>
+          </thead>
+          <tbody id="hTable">
+            <tr><td colspan="7" class="empty">请选择日期后查询</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ 规则 ============================ -->
+  <section class="tab" id="tab-rules">
+    <div class="card" style="margin-bottom:14px">
+      <h2>新增配额规则 <span class="hint">超出配额后按所选动作告警或断网</span></h2>
+      <form class="form-row" id="ruleForm" autocomplete="off">
+        <div class="field grow">
+          <span>进程名（如 chrome.exe）</span>
+          <input type="text" id="ruleName" list="procOptions" placeholder="可从下拉中选择最近出现过的进程">
+          <datalist id="procOptions"></datalist>
+        </div>
+        <div class="field narrow">
+          <span>每日配额（MB）</span>
+          <input type="number" id="ruleQuota" min="1" step="1" value="100">
+        </div>
+        <div class="field">
+          <span>超出后动作</span>
+          <select id="ruleAction">
+            <option value="alert">仅告警</option>
+            <option value="block">断网（防火墙阻断）</option>
+          </select>
+        </div>
+        <div class="field">
+          <span>&nbsp;</span>
+          <button class="btn primary" id="ruleSubmit" type="submit">添加规则</button>
+        </div>
+      </form>
+      <p class="muted" style="margin:12px 0 0;font-size:12px">
+        断网动作需要采集端以管理员权限运行，并通过防火墙规则阻断该进程的出/入向流量、
+        同时断开其已建立的 TCP 连接；解除断网会重置该进程当日累计用量，
+        避免解除后立刻被再次阻断。规则与告警均持久化在本地数据库中，重启不丢失。
+      </p>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <h2>规则列表</h2>
+      <div class="scroll">
+        <table class="dense">
+          <thead>
+            <tr>
+              <th>进程</th>
+              <th class="num">配额</th>
+              <th class="num">当日已用</th>
+              <th>进度</th>
+              <th>动作</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="rulesTable">
+            <tr><td colspan="7" class="empty">加载中…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>告警记录 <span class="hint">按时间正序，最新在下方</span></h2>
+      <div class="alerts" id="alertList"><div class="empty">加载中…</div></div>
+    </div>
+  </section>
+
+  <!-- ============================ 系统 ============================ -->
+  <section class="tab" id="tab-system">
+    <div class="card">
+      <h2>运行状态
+        <span class="spacer" style="flex:1"></span>
+        <button class="btn tiny" id="btnRefreshHealth">刷新</button>
+      </h2>
+      <dl class="kv" id="healthList">
+        <dt>采集状态</dt><dd>加载中…</dd>
+      </dl>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>架构说明</h2>
+      <p class="muted" style="margin:0;font-size:13px;line-height:1.8">
+        采集进程 <span class="mono">collector/main.py</span> 负责抓包、端口映射、落库与规则执行；
+        本页面由独立的 <span class="mono">ui/app.py</span> 提供，只通过本地 Socket（默认
+        <span class="mono">127.0.0.1:9527</span>，长度前缀 JSON 帧 + 共享令牌）向采集端取数。
+        两个进程可独立启动、重启与替换，采集端崩溃不会影响页面，页面重启也不会丢数据。
+      </p>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
 
 <script>
-let rtChart, hisChart, hourChart;
-
-
-// ---- Tab切换 ----
-function switchTab(name, el) {
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  el.classList.add('active');
-  ['realtime','history','rules','alerts'].forEach(t =>
-    document.getElementById('tab-' + t).classList.add('hidden'));
-  document.getElementById('tab-' + name).classList.remove('hidden');
-  if (name === 'history') loadDates();
-  if (name === 'rules') loadRules();
-  if (name === 'alerts') loadAlerts();
-}
-
-// ---- 实时监控：柱状图，每3秒刷新 ----
-rtChart = echarts.init(document.getElementById('rt-chart'));
-async function loadRealtime() {
-  const data = await fetch('/api/realtime').then(r => r.json());
-  // 按进程聚合并排序，取前10
-  const agg = {};
-  data.forEach(d => {
-    if (!agg[d.name]) agg[d.name] = {in:0, out:0};
-    agg[d.name].in += d.in_bytes;
-    agg[d.name].out += d.out_bytes;
-  });
-  const top = Object.entries(agg)
-    .map(([name,v]) => ({name, total: v.in + v.out, ...v}))
-    .sort((a,b) => b.total - a.total).slice(0,10);
-  rtChart.setOption({
-    title: {text: '进程实时流量 (最近窗口)'},
-    tooltip: {trigger: 'axis'},
-    xAxis: {type: 'category', data: top.map(t => t.name)},
-    yAxis: {type: 'value', name: '字节'},
-    series: [
-      {name: '下行', type: 'bar', stack: 't', data: top.map(t => t.in),
-       itemStyle: {color: '#67c23a'}},
-      {name: '上行', type: 'bar', stack: 't', data: top.map(t => t.out),
-       itemStyle: {color: '#409eff'}}
-    ],
-    grid: {bottom: 80},
-    xAxis_rotate: 30
-  });
-}
-loadRealtime();
-setInterval(loadRealtime, 3000);
-
-// ---- 历史查询：日期列表 + 饼图 ----
-async function loadDates() {
-  const dates = await fetch('/api/dates').then(r => r.json());
-  const sel = document.getElementById('date-select');
-  sel.innerHTML = dates.map(d => `<option value="${d}">${d}</option>`).join('');
-  if (dates.length) loadHistory();
-}
-
-async function loadHistory() {
-  const date = document.getElementById('date-select').value;
-  if (!date) return;
-  const data = await fetch('/api/history?date=' + date).then(r => r.json());
-  if (!hisChart) hisChart = echarts.init(document.getElementById('his-chart'));
-  hisChart.setOption({
-    title: {text: date + ' 各进程流量分布'},
-    tooltip: {trigger: 'item', formatter: '{b}: {c} B ({d}%)'},
-    series: [{type: 'pie', radius: ['30%','65%'],
-      data: data.slice(0,12).map(d =>
-        ({name: d.proc_name, value: d.in_bytes + d.out_bytes}))}]
-  });
-  // 明细表格
-  document.getElementById('his-table-wrap').innerHTML =
-    '<table><tr><th>进程</th><th>下行(B)</th><th>上行(B)</th><th>总计(B)</th></tr>' +
-    data.map(d => `<tr><td>${d.proc_name}</td><td>${d.in_bytes}</td>` +
-      `<td>${d.out_bytes}</td><td>${d.in_bytes + d.out_bytes}</td></tr>`)
-      .join('') + '</table>';
-    loadHourly(date);
-}
-// ---- 导出CSV ----
-function exportCsv() {
-  const date = document.getElementById('date-select').value;
-  if (!date) { alert('请先选择日期'); return; }
-  window.location.href = '/api/export?date=' + date;
-}
-// ---- 24小时趋势折线图 ----
-async function loadHourly(date) {
-  const data = await fetch('/api/hourly?date=' + date).then(r => r.json());
-  if (!hourChart) hourChart = echarts.init(document.getElementById('hour-chart'));
-  hourChart.setOption({
-    title: {text: date + ' 24小时流量趋势'},
-    tooltip: {trigger: 'axis'},
-    legend: {data: ['下行', '上行']},
-    xAxis: {type: 'category', data: data.map(d => d.hour + '时')},
-    yAxis: {type: 'value', name: '字节'},
-    series: [
-      {name: '下行', type: 'line', smooth: true, data: data.map(d => d.in_bytes),
-       itemStyle: {color: '#67c23a'}},
-      {name: '上行', type: 'line', smooth: true, data: data.map(d => d.out_bytes),
-       itemStyle: {color: '#409eff'}}
-    ]
-  });
-}
-
-// ---- 规则管理 ----
-async function loadRules() {
-  const rules = await fetch('/api/rules').then(r => r.json());
-  document.getElementById('rules-table-wrap').innerHTML =
-    '<table><tr><th>进程</th><th>配额(MB)</th><th>动作</th><th>操作</th></tr>' +
-    rules.map(r => `<tr><td>${r.proc_name}</td><td>${r.quota_mb}</td>` +
-      `<td>${r.action === 'block' ? '断网' : '告警'}</td>` +
-      `<td><button class="danger" onclick="delRule('${r.proc_name}')">删除</button>` +
-      ` <button onclick="unblockProc('${r.proc_name}')">解除断网</button></td></tr>`)
-      .join('') + '</table>';
-}
-
-async function addRule() {
-  const proc_name = document.getElementById('rule-name').value.trim();
-  const quota_mb = Number(document.getElementById('rule-quota').value);
-  const action = document.getElementById('rule-action').value;
-  if (!proc_name || !quota_mb) { alert('请填写进程名和配额'); return; }
-  await fetch('/api/rules', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({proc_name, quota_mb, action})
-  });
-  document.getElementById('rule-name').value = '';
-  document.getElementById('rule-quota').value = '';
-  loadRules();
-}
-
-async function delRule(name) {
-  await fetch('/api/rules/delete', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({proc_name: name})
-  });
-  loadRules();
-}
-
-async function unblockProc(name) {
-  await fetch('/api/unblock', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({proc_name: name})
-  });
-  loadRules();
-}
-
-// ---- 告警记录 ----
-async function loadAlerts() {
-  const alerts = await fetch('/api/alerts').then(r => r.json());
-  document.getElementById('alerts-wrap').innerHTML =
-    alerts.length ? alerts.slice().reverse().map(a =>
-      `<div class="alert-item"><b>${a.ts}</b> ${a.message}</div>`).join('')
-    : '<p>暂无告警</p>';
-}
+  window.__TM__ = { pollSeconds: {{ poll_seconds }} };
 </script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

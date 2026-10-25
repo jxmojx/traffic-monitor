@@ -1,0 +1,47 @@
+{
+  "collector": {
+    "window_seconds": 60,
+    "keep_windows": 60,
+    "realtime_minutes": 5,
+    "live_sample_seconds": 3.0,
+    "bpf_filter": "ip and (tcp or udp)",
+    "queue_size": 50000,
+    "batch_flush_ms": 200,
+    "map_refresh_seconds": 5.0,
+    "port_sticky_ttl": 120.0,
+    "name_cache_max": 2048,
+    "local_ip_refresh_seconds": 60.0,
+    "purge_interval_seconds": 3600
+  },
+  "ipc": {
+    "host": "127.0.0.1",
+    "port": 9527,
+    "token_file": "runtime/ipc.token",
+    "require_token": true,
+    "max_message_bytes": 8388608,
+    "conn_timeout": 15.0,
+    "max_workers": 16
+  },
+  "storage": {
+    "db_path": "collector/traffic.db",
+    "retention_days": 30,
+    "busy_timeout_ms": 5000
+  },
+  "rules": {
+    "alert_cooldown_seconds": 300,
+    "netstat_timeout": 20,
+    "simulate": false
+  },
+  "ui": {
+    "host": "127.0.0.1",
+    "port": 5000,
+    "poll_seconds": 3.0
+  },
+  "logging": {
+    "level": "INFO",
+    "dir": "logs",
+    "max_bytes": 5242880,
+    "backup_count": 5,
+    "console": true
+  }
+}

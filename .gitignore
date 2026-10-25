@@ -1,8 +1,38 @@
+# ---- Python ----
 __pycache__/
-.idea/
-*.pyc
-traffic.db
-*.mp4
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# ---- 虚拟环境 ----
 venv/
 .venv/
-docs/
+env/
+
+# ---- 运行时生成物（不应进仓库）----
+# 本机配置由 config.example.json 复制而来
+config.json
+# IPC 令牌等敏感文件
+runtime/
+# 轮转日志
+logs/
+*.log
+# SQLite 数据与 WAL 附属文件
+*.db
+*.db-wal
+*.db-shm
+# 基准结果导出
+bench*.json
+
+# ---- 编辑器 / 系统 ----
+.idea/
+.vscode/
+*.swp
+Thumbs.db
+desktop.ini
+
+# ---- 演示视频（体积大，单独提交或放网盘）----
+*.mp4
+
+# 注意：docs/ 是交付物（设计文档、报告、演示脚本），不要忽略。

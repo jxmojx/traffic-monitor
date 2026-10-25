@@ -1,84 +1,239 @@
+"""前端展示进程（Flask）。
+
+职责边界：本进程**不抓包、不碰数据库**，只把 HTTP 请求翻译成 IPC 命令，
+再把结果渲染成页面。这正是任务书要求的"后台采集与前台展示完全分离"。
+
+改造点：
+* 所有 IPC 异常都转成结构化 JSON（``{"ok": false, "error": ...}``）并给出
+  可操作提示，采集端没启动时页面顶部直接显示"采集服务未连接"，
+  而不是让用户对着一个 500 白屏猜；
+* 补上 ``/favicon.ico``（原来每次打开页面都在后台打一条 404）；
+* 新增 ``/api/health``、``/api/processes``、``/api/proc`` 三个接口，
+  分别支撑"系统状态"面板、进程名联想、进程下钻；
+* 端口/监听地址从 config.json 读，不再硬编码 5000。
 """
-前端展示界面入口（Flask）
-职责：1) 提供网页页面  2) 提供 /api/* 接口（内部转调采集服务的Socket）
-运行: python app.py 后浏览器访问 http://127.0.0.1:5000
-"""
-from flask import Flask, render_template, request, jsonify, Response
-from ipc_client import IpcClient
+from __future__ import annotations
 
-app = Flask(__name__)
-ipc = IpcClient()
+import os
+import sys
+from datetime import datetime
+from typing import Any, Dict, Tuple
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-@app.route("/")
-def index():
-    """主页面（含实时/历史/规则/告警四个Tab）"""
-    return render_template("index.html")
+from flask import (Flask, Response, jsonify, render_template, request,
+                   send_file)
 
+from common.config import bootstrap_sys_path, get_config, load_config
+from common.logging_setup import setup_logging
+from common.protocol import PROTOCOL_VERSION
 
-# ---------- API：前端JS通过fetch调用这些接口 ----------
+bootstrap_sys_path()
 
-@app.route("/api/realtime")
-def api_realtime():
-    return jsonify(ipc.realtime())
+from ipc_client import IpcClient, IpcError
 
-
-@app.route("/api/dates")
-def api_dates():
-    return jsonify(ipc.dates())
+APP_VERSION = "2.0"
 
 
-@app.route("/api/history")
-def api_history():
-    date_str = request.args.get("date", "")
-    return jsonify(ipc.history(date_str))
+def create_app(config=None, client=None) -> Flask:
+    cfg = config or get_config()
+    app = Flask(__name__, static_folder="static", template_folder="templates")
+    app.config["JSON_AS_ASCII"] = False
+    app.config["TM_CONFIG"] = cfg
+
+    state: Dict[str, Any] = {"client": client}
+
+    def get_client() -> IpcClient:
+        if state["client"] is None:
+            state["client"] = IpcClient(config=cfg)
+        return state["client"]
+
+    # ------------------------------------------------------------------ 工具
+    def ok(data: Any, code: int = 200) -> Tuple[Response, int]:
+        return jsonify({"ok": True, "data": data}), code
+
+    def fail(message: str, code: int = 502) -> Tuple[Response, int]:
+        return jsonify({"ok": False, "error": message}), code
+
+    @app.errorhandler(IpcError)
+    def _handle_ipc_error(exc: IpcError):
+        # 采集端没启动是最常见的情况，503 让前端可以显示"等待采集服务"
+        return fail(str(exc), 503 if exc.code == 503 else 502)
+
+    @app.errorhandler(404)
+    def _not_found(_exc):
+        if request.path.startswith("/api/"):
+            return fail("接口不存在: %s" % request.path, 404)
+        return render_template("index.html", poll_seconds=cfg.ui.poll_seconds,
+                               version=APP_VERSION, protocol=PROTOCOL_VERSION), 200
+
+    # ------------------------------------------------------------------ 页面
+    @app.route("/")
+    def index():
+        return render_template("index.html",
+                               poll_seconds=cfg.ui.poll_seconds,
+                               version=APP_VERSION,
+                               protocol=PROTOCOL_VERSION)
+
+    @app.route("/favicon.ico")
+    def favicon():
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+            '<rect width="32" height="32" rx="7" fill="#1f6feb"/>'
+            '<path d="M6 22 L12 13 L17 18 L22 9 L26 14" stroke="#fff" '
+            'stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>'
+        )
+        return Response(svg, mimetype="image/svg+xml",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+    # ------------------------------------------------------------------ 实时
+    @app.route("/api/realtime")
+    def realtime():
+        return ok(get_client().realtime())
+
+    @app.route("/api/processes")
+    def processes():
+        return ok(get_client().processes())
+
+    # ------------------------------------------------------------------ 历史
+    @app.route("/api/dates")
+    def dates():
+        return ok(get_client().dates())
+
+    @app.route("/api/history")
+    def history():
+        date = request.args.get("date") or datetime.now().strftime("%Y-%m-%d")
+        proto = request.args.get("proto") or None
+        if proto and proto.upper() not in ("TCP", "UDP"):
+            return fail("proto 只能是 TCP 或 UDP", 400)
+        data = get_client().history(date, proto.upper() if proto else None)
+        data["hours"] = get_client().hourly(date).get("hours", [])
+        return ok(data)
+
+    @app.route("/api/hourly")
+    def hourly():
+        date = request.args.get("date") or datetime.now().strftime("%Y-%m-%d")
+        return ok(get_client().hourly(date))
+
+    @app.route("/api/proc")
+    def proc_detail():
+        date = request.args.get("date") or datetime.now().strftime("%Y-%m-%d")
+        name = (request.args.get("proc_name") or "").strip()
+        if not name:
+            return fail("缺少 proc_name 参数", 400)
+        return ok(get_client().proc_detail(date, name))
+
+    # ------------------------------------------------------------------ 规则
+    @app.route("/api/rules", methods=["GET"])
+    def list_rules():
+        return ok(get_client().get_rules())
+
+    @app.route("/api/rules", methods=["POST"])
+    def add_rule():
+        payload = request.get_json(silent=True) or {}
+        name = str(payload.get("proc_name") or "").strip()
+        if not name:
+            return fail("进程名不能为空", 400)
+        try:
+            quota = float(payload.get("quota_mb"))
+        except (TypeError, ValueError):
+            return fail("配额必须是数字（单位 MB）", 400)
+        action = payload.get("action") or "alert"
+        if action not in ("alert", "block"):
+            return fail("动作只能是 alert 或 block", 400)
+        try:
+            result = get_client().add_rule(name, quota, action)
+        except IpcError as exc:
+            return fail(str(exc), 400)
+        return ok(result)
+
+    @app.route("/api/rules/delete", methods=["POST"])
+    def delete_rule():
+        payload = request.get_json(silent=True) or {}
+        name = str(payload.get("proc_name") or "").strip()
+        if not name:
+            return fail("进程名不能为空", 400)
+        try:
+            return ok(get_client().remove_rule(name))
+        except IpcError as exc:
+            return fail(str(exc), 400)
+
+    @app.route("/api/unblock", methods=["POST"])
+    def unblock():
+        payload = request.get_json(silent=True) or {}
+        name = str(payload.get("proc_name") or "").strip()
+        if not name:
+            return fail("进程名不能为空", 400)
+        try:
+            return ok(get_client().unblock(name))
+        except IpcError as exc:
+            return fail(str(exc), 400)
+
+    @app.route("/api/alerts")
+    def alerts():
+        limit = request.args.get("limit", type=int) or 200
+        return ok(get_client().alerts(min(limit, 1000)))
+
+    # ------------------------------------------------------------------ 导出
+    @app.route("/api/export")
+    def export():
+        date = request.args.get("date") or datetime.now().strftime("%Y-%m-%d")
+        data = get_client().export_csv(date)
+        csv_text = data.get("csv") or ""
+        response = Response(csv_text, mimetype="text/csv")
+        response.headers["Content-Type"] = "text/csv; charset=utf-8"
+        response.headers["Content-Disposition"] = (
+            'attachment; filename="%s"' % (data.get("filename") or "traffic.csv"))
+        return response
+
+    # ------------------------------------------------------------------ 健康
+    @app.route("/api/health")
+    def health():
+        try:
+            info = get_client().health()
+        except IpcError as exc:
+            return jsonify({"ok": False, "error": str(exc),
+                            "data": {"collector_ok": False}}), 503
+        info["collector_ok"] = True
+        info["ui"] = {"version": APP_VERSION, "protocol": PROTOCOL_VERSION,
+                      "poll_seconds": cfg.ui.poll_seconds,
+                      "now": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+        return jsonify({"ok": True, "data": info})
+
+    return app
 
 
-@app.route("/api/rules", methods=["GET", "POST"])
-def api_rules():
-    if request.method == "GET":
-        return jsonify(ipc.rules())
-    # POST：添加规则 {"proc_name": "...", "quota_mb": 100, "action": "alert"}
-    body = request.get_json() or {}
-    result = ipc.add_rule(body.get("proc_name"), body.get("quota_mb"),
-                          body.get("action", "alert"))
-    return jsonify(result)
+def main(argv=None) -> int:
+    import argparse
 
+    parser = argparse.ArgumentParser(description="进程流量监控 - Web 前端")
+    parser.add_argument("--config", help="配置文件路径")
+    parser.add_argument("--host", help="监听地址（默认 127.0.0.1）")
+    parser.add_argument("--port", type=int, help="监听端口（默认 5000）")
+    parser.add_argument("--ipc-port", type=int, help="采集端 IPC 端口（默认 9527）")
+    parser.add_argument("--debug", action="store_true", help="调试模式")
+    args = parser.parse_args(argv)
 
-@app.route("/api/rules/delete", methods=["POST"])
-def api_rules_delete():
-    body = request.get_json() or {}
-    return jsonify(ipc.remove_rule(body.get("proc_name")))
+    cfg = load_config(args.config) if args.config else get_config()
+    if args.host:
+        cfg.ui.host = args.host
+    if args.port:
+        cfg.ui.port = args.port
+    if args.ipc_port:
+        cfg.ipc.port = args.ipc_port
 
+    setup_logging(cfg, filename="ui.log")
+    app = create_app(cfg)
+    print("=" * 62)
+    print("进程流量监控助手 · Web 前端")
+    print("=" * 62)
+    print("地址    : http://%s:%s" % (cfg.ui.host, cfg.ui.port))
+    print("IPC 目标: %s:%s" % (cfg.ipc.host, cfg.ipc.port))
+    print("=" * 62)
+    app.run(host=cfg.ui.host, port=cfg.ui.port, debug=args.debug, threaded=True,
+            use_reloader=args.debug)
+    return 0
 
-@app.route("/api/unblock", methods=["POST"])
-def api_unblock():
-    body = request.get_json() or {}
-    return jsonify(ipc.unblock(body.get("proc_name")))
-
-
-@app.route("/api/alerts")
-def api_alerts():
-    return jsonify(ipc.alerts())
-@app.route("/api/export")
-def api_export():
-    """导出某天流量明细为CSV文件下载"""
-    date_str = request.args.get("date", "")
-    csv_text = ipc.export_csv(date_str)
-    if not csv_text:
-        return jsonify({"errCode": 500, "errMsg": "导出失败，无该日数据"})
-    return Response(
-        csv_text,
-        mimetype="text/csv",
-        headers={"Content-Disposition":
-                 f"attachment; filename=traffic_{date_str}.csv"}
-    )
-
-@app.route("/api/hourly")
-def api_hourly():
-    date_str = request.args.get("date", "")
-    return jsonify(ipc.hourly_trend(date_str))
 
 if __name__ == "__main__":
-    print("前端界面: http://127.0.0.1:5000  (请确保采集服务已启动)")
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    sys.exit(main())
