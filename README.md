@@ -292,6 +292,7 @@ python benchmarks\bench.py --json bench.json   :: 导出 JSON 写报告
 | [docs/优化报告.md](docs/优化报告.md) | 逐项缺陷 → 改法 → 验证，含"为什么这么改" |
 | [docs/部署手册.md](docs/部署手册.md) | 环境准备、部署步骤、验收清单、回滚 |
 | [docs/测试与性能报告.md](docs/测试与性能报告.md) | 测试矩阵与基准数据（可复现） |
+| [docs/演示脚本.md](docs/演示脚本.md) | 按 v2 界面写的 3 分钟录制脚本与讲解词 |
 | [docs/简历素材.md](docs/简历素材.md) | 写进简历的 5 条要点 + 面试追问应答 |
 
 ---
