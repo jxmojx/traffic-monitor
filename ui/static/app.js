@@ -111,8 +111,12 @@
     return step * exp;
   }
 
-  /** 折线图：series = [{name, color, values:[Number]}], labels = [String] */
-  function lineChart(host, series, labels) {
+  /**
+   * 折线图：series = [{name, color, values:[Number]}], labels = [String]
+   * opts.rate=false 时 Y 轴按"字节总量"标注（历史/逐小时是区间累计量，不是速率）
+   */
+  function lineChart(host, series, labels, opts) {
+    var rate = !(opts && opts.rate === false);
     host.innerHTML = '';
     var width = Math.max(host.clientWidth || 640, 320);
     var height = 220;
@@ -134,7 +138,7 @@
         class: t === 0 ? 'axis' : 'grid-line'
       }));
       var label = svgEl('text', { x: pad.left - 8, y: y + 3, 'text-anchor': 'end' });
-      label.textContent = fmtBytes(top * t / 4) + '/s';
+      label.textContent = fmtBytes(top * t / 4) + (rate ? '/s' : '');
       svg.appendChild(label);
     }
 
@@ -341,7 +345,7 @@
     lineChart($('hChart'), [
       { name: '下行', color: '#1f6feb', values: hours.map(function (r) { return r.in_bytes || 0; }) },
       { name: '上行', color: '#d97706', values: hours.map(function (r) { return r.out_bytes || 0; }) }
-    ], labels);
+    ], labels, { rate: false });
 
     donut($('hProto'), protocols.map(function (row, index) {
       return {
@@ -410,7 +414,7 @@
       lineChart($('drillChart'), [
         { name: '下行', color: '#1f6feb', values: hours.map(function (r) { return r.in_bytes || 0; }) },
         { name: '上行', color: '#d97706', values: hours.map(function (r) { return r.out_bytes || 0; }) }
-      ], hours.map(function (r) { return r.hour + ':00'; }));
+      ], hours.map(function (r) { return r.hour + ':00'; }), { rate: false });
       var protocols = data.protocols || {};
       var rows = Object.keys(protocols).map(function (key, index) {
         var value = protocols[key];
@@ -598,9 +602,35 @@
       startTimer(loadHealth, 5);
     }
     try { localStorage.setItem('tm.tab', tab); } catch (e) { /* 隐私模式忽略 */ }
+    // 地址栏同步 #tab，便于直接把某个页签发给别人（也方便截图/自动化测试）
+    if (('#' + tab) !== location.hash) {
+      try { history.replaceState(null, '', '#' + tab); } catch (e) { /* file:// 下可能不支持 */ }
+    }
   }
 
   /* ------------------------------------------------------------------ 绑定 */
+  /** 状态灯 + 顶部横幅的常驻轮询（任何 Tab 都跑到，靠它发现采集端掉线） */
+  function pollHealth() {
+    return api('/api/health').then(function (data) {
+      var capture = (data && data.capture) || {};
+      var rules = (data && data.rules) || {};
+      setStatus('ok', data && data.demo ? '演示模式' : '采集正常');
+      if (data && data.demo) {
+        showBanner('演示模式：当前流量为构造数据，用于在无 Npcap / 无管理员权限的环境下验证全链路（IPC → 落库 → 页面）。');
+      } else if (rules.blocked && rules.blocked.length) {
+        showBanner('当前被防火墙阻断的进程：' + rules.blocked.join('、') + '（在“规则”页可解除）');
+      } else if (capture.state && capture.state !== 'running') {
+        showBanner('采集端状态：' + capture.state + (capture.error ? '（' + capture.error + '）' : ''));
+      } else {
+        showBanner('');
+      }
+      return data;
+    }).catch(function () {
+      setStatus('bad', '采集服务未连接');
+      showBanner('未检测到采集服务（collector/main.py），本页面会在其恢复后自动重连。');
+    });
+  }
+
   function bind() {
     Array.prototype.forEach.call(document.querySelectorAll('nav.tabs button'), function (btn) {
       btn.addEventListener('click', function () { switchTab(btn.getAttribute('data-tab')); });
@@ -655,26 +685,30 @@
       }, 200);
     });
 
-    // 状态灯常驻轮询：采集端掉线时无论停在哪个 Tab 都能立刻看出来
-    state.healthTimer = setInterval(function () {
-      api('/api/health').then(function (data) {
-        setStatus('ok', '采集正常');
-        if (data && data.rules && data.rules.blocked && data.rules.blocked.length) {
-          showBanner('当前被防火墙阻断的进程：' + data.rules.blocked.join('、'));
-        }
-      }).catch(function () {
-        setStatus('bad', '采集服务未连接');
-        showBanner('未检测到采集服务（collector/main.py），本页面会在其恢复后自动重连。');
-      });
-    }, 10000);
+    // 状态灯常驻轮询：采集端掉线时无论停在哪个 Tab 都能立刻看出来。
+    // 先立刻查一次，避免"演示模式"横幅要等 10 秒才出现。
+    pollHealth();
+    state.healthTimer = setInterval(pollHealth, 10000);
   }
 
   /* ------------------------------------------------------------------ 启动 */
+  var TABS = ['realtime', 'history', 'rules', 'system'];
+
+  function tabFromHash() {
+    var hash = (location.hash || '').replace(/^#/, '');
+    return TABS.indexOf(hash) >= 0 ? hash : null;
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     bind();
     var saved = null;
     try { saved = localStorage.getItem('tm.tab'); } catch (e) { saved = null; }
-    switchTab(saved && ['realtime', 'history', 'rules', 'system'].indexOf(saved) >= 0
-      ? saved : 'realtime');
+    // 优先级：地址栏 hash > 上次停留的页签 > 默认「实时流量」
+    switchTab(tabFromHash() || (TABS.indexOf(saved) >= 0 ? saved : 'realtime'));
+
+    window.addEventListener('hashchange', function () {
+      var tab = tabFromHash();
+      if (tab && tab !== state.tab) { switchTab(tab); }
+    });
   });
 })();
