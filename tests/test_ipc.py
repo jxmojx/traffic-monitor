@@ -31,6 +31,7 @@ from ipc_server import IpcServer
 from rules import RulesEngine
 from storage import RuleStore, Storage
 from common.protocol import encode_message, make_request, recv_message
+from tests.helpers import TempDir
 from ui.ipc_client import IpcClient, IpcError
 
 TOKEN = "unit-test-token-0123456789abcdef"
@@ -74,7 +75,7 @@ class IpcTestBase(unittest.TestCase):
     with_rules = True
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self._tmp = TempDir()
         self.db_path = os.path.join(self._tmp.name, "traffic.db")
         self.storage = Storage(db_path=self.db_path)
         self.store = RuleStore(db_path=self.db_path)

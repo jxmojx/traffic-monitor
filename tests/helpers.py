@@ -1,6 +1,9 @@
 """测试公共替身：不碰真实网卡、不碰真实防火墙。"""
 from __future__ import annotations
 
+import os
+import shutil
+import tempfile
 from types import SimpleNamespace
 
 
@@ -58,3 +61,30 @@ def collector_config(queue_size=1000, batch_flush_ms=100, bpf_filter="ip",
         live_sample_seconds=live_sample_seconds,
         purge_interval_seconds=purge_interval_seconds,
     ))
+
+
+class TempDir:
+    """临时目录，兼容 Python 3.9。
+
+    不用 ``tempfile.TemporaryDirectory(ignore_cleanup_errors=True)``：那个参数
+    3.10 才有，3.9 上直接 ``TypeError``；而不加它的话，Windows 下如果还有
+    sqlite 句柄没关，清理阶段会抛 ``PermissionError: [WinError 32]``。
+    这里干脆自己删，删不掉就忽略，只保证测试结果不被临时目录干扰。
+    """
+
+    def __init__(self, prefix="tm_test_"):
+        self.name = tempfile.mkdtemp(prefix=prefix)
+
+    def path(self, *parts):
+        return os.path.join(self.name, *parts)
+
+    def cleanup(self):
+        shutil.rmtree(self.name, ignore_errors=True)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self.cleanup()
+        return False
+

@@ -21,12 +21,13 @@ from common import config as config_mod
 from common.config import (PROJECT_ROOT, Config, bootstrap_sys_path, get_config,
                            load_config, set_config)
 from sysutil import is_admin, run, safe_stem
+from tests.helpers import TempDir
 
 
 class ConfigTestBase(unittest.TestCase):
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self._tmp = TempDir()
         self.tmp = self._tmp.name
         self._env_backup = dict(os.environ)
         set_config(None)                              # 清掉单例，避免串味
