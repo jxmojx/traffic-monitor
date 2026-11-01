@@ -9,17 +9,16 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import signal
 import sys
 import threading
-import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from common.config import bootstrap_sys_path, get_config, load_config, set_config
+from common.config import bootstrap_sys_path, load_config, set_config
+from common.console import ensure_utf8_streams
 from common.logging_setup import setup_logging
 from common.protocol import PROTOCOL_VERSION
 
@@ -44,7 +43,7 @@ def _env_check(config, demo: bool = False) -> bool:
         print("scapy   : 未安装  → pip install -r requirements.txt")
         ok = False
 
-    from sysutil import is_admin
+    from collector.sysutil import is_admin
     admin = is_admin()
     if demo:
         print("演示模式: 已跳过「管理员 / Npcap」检查（用构造流量跑通链路）")
@@ -90,13 +89,13 @@ def build(config, demo: bool = False):
     ``demo=True`` 时把"包从哪来"和"端口表从哪来"换成构造数据，
     下游（批量提交、聚合、落库、IPC、页面）全部是真代码，详见 ``demo.py``。
     """
-    from aggregator import Aggregator
-    from demo import DemoTraffic
-    from ipc_server import IpcServer
-    from pid_mapper import PidMapper
-    from rules import RulesEngine
-    from sniffer import PacketSniffer
-    from storage import RuleStore, Storage
+    from collector.aggregator import Aggregator
+    from collector.demo import DemoTraffic
+    from collector.ipc_server import IpcServer
+    from collector.pid_mapper import PidMapper
+    from collector.rules import RulesEngine
+    from collector.sniffer import PacketSniffer
+    from collector.storage import RuleStore, Storage
 
     storage = Storage(config=config)
     holder = {}
@@ -141,6 +140,7 @@ def main(argv=None) -> int:
                         help="演示模式：不需要 Npcap/管理员，用构造流量跑通全链路")
     args = parser.parse_args(argv)
 
+    ensure_utf8_streams()
     config = load_config(Path(args.config) if args.config else None)
     if args.db:
         config.storage.db_path = os.path.abspath(args.db)
@@ -172,7 +172,7 @@ def main(argv=None) -> int:
     if args.demo:
         print("模式  : 演示模式（构造流量，无需 Npcap/管理员）")
     elif not config.rules.simulate:
-        from sysutil import elevate_hint
+        from collector.sysutil import elevate_hint
         print(elevate_hint())
     print("=" * 62)
 

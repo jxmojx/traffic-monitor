@@ -19,10 +19,21 @@ for _p in (ROOT, os.path.join(ROOT, "collector"), os.path.join(ROOT, "ui")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from common.protocol import (HEADER, PROTOCOL_VERSION, ProtocolError,
-                             encode_message, ensure_token, make_error, make_ok,
-                             make_request, read_token, recv_exact, recv_message,
-                             send_message, token_ok)
+from common.protocol import (
+    HEADER,
+    PROTOCOL_VERSION,
+    ProtocolError,
+    encode_message,
+    ensure_token,
+    make_error,
+    make_ok,
+    make_request,
+    read_token,
+    recv_exact,
+    recv_message,
+    send_message,
+    token_ok,
+)
 
 
 class TestFraming(unittest.TestCase):

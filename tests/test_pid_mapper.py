@@ -12,7 +12,7 @@ for _p in (ROOT, os.path.join(ROOT, "collector"), os.path.join(ROOT, "ui")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from pid_mapper import Entry, PidMapper
+from collector.pid_mapper import PidMapper
 
 SELF_PID = os.getpid()
 LIVE_PID = os.getpid()

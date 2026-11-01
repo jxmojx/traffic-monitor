@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>接口文档 · 进程流量监控助手</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='docs.css') }}">
+</head>
+<body>
+<header>
+  <h1>进程流量监控助手 · 接口文档</h1>
+  <div class="meta">
+    契约版本 <code id="spec-version">{{ version }}</code> ·
+    机器可读：<a href="{{ spec_url }}">{{ spec_url }}</a> ·
+    返回体统一为 <code>{"ok": true, "data": ...}</code> / <code>{"ok": false, "error": "..."}</code>
+  </div>
+  <div class="toolbar">
+    <input id="filter" type="search" placeholder="过滤：路径 / 说明 / 标签，例如 rules 或 导出">
+    <a href="{{ url_for('index') }}">← 返回监控面板</a>
+    <a href="/metrics">/metrics</a>
+  </div>
+</header>
+<main id="docs" data-spec-url="{{ spec_url }}"><p class="empty">加载中…</p></main>
+<footer>本页由 <code>{{ spec_url }}</code> 直接渲染，不依赖任何 CDN，也不含内联脚本。</footer>
+<script src="{{ url_for('static', filename='docs.js') }}"></script>
+</body>
+</html>

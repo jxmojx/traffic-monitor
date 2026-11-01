@@ -35,13 +35,19 @@
   "ui": {
     "host": "127.0.0.1",
     "port": 5000,
-    "poll_seconds": 3.0
+    "poll_seconds": 3.0,
+    "allow_remote_writes": false,
+    "require_token": false,
+    "token_file": "runtime/ui.token",
+    "write_rate_per_minute": 30,
+    "security_headers": true
   },
   "logging": {
     "level": "INFO",
     "dir": "logs",
     "max_bytes": 5242880,
     "backup_count": 5,
-    "console": true
+    "console": true,
+    "json_logs": false
   }
 }

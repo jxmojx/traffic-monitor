@@ -19,8 +19,13 @@ from typing import Any, Dict, Optional
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from common.config import bootstrap_sys_path, get_config
-from common.protocol import (DEFAULT_MAX_BYTES, ProtocolError, make_request,
-                             read_token, recv_message, send_message)
+from common.protocol import (
+    ProtocolError,
+    make_request,
+    read_token,
+    recv_message,
+    send_message,
+)
 
 bootstrap_sys_path()
 

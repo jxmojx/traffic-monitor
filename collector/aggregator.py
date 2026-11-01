@@ -19,15 +19,14 @@
 并且给每个进程补了单位（B/s）和归属置信度。
 """
 from __future__ import annotations
-import logging
 
+import logging
 import os
 import sys
 import threading
 import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
-
 
 _log = logging.getLogger("collector.aggregator")
 try:
@@ -37,7 +36,8 @@ except ImportError:  # pragma: no cover
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from common.config import get_config
 
-from storage import Storage
+from collector.storage import Storage
+from common import metrics
 
 _MAX_LIVE_ITEMS = 300          # 实时榜单最多保留的进程数（防异常暴涨）
 
@@ -151,6 +151,12 @@ class Aggregator:
         self._stats["windows_written"] += 1
         self._stats["records_written"] += written
         self._stats["last_window_ts"] = ts
+        metrics.REGISTRY.counter("tm_windows_written_total", "已落库的聚合窗口数").inc()
+        metrics.REGISTRY.counter("tm_records_written_total", "已落库的进程级记录数").inc(written)
+        metrics.REGISTRY.counter(
+            "tm_unattributed_bytes_total",
+            "未能归属到进程的字节数（端口转发表里查不到 PID）",
+        ).inc(int(unattributed.get("bytes", 0)))
 
         if self.rules is not None:
             try:
@@ -279,8 +285,9 @@ class Aggregator:
 if __name__ == "__main__":
     # 集成测试：10 秒一个窗口，跑 30 秒 → 3 个窗口
     import time as _time
-    from pid_mapper import PidMapper
-    from sniffer import PacketSniffer
+
+    from collector.pid_mapper import PidMapper
+    from collector.sniffer import PacketSniffer
 
     mapper = PidMapper()
     mapper.start()

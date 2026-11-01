@@ -1,0 +1,29 @@
+[Unit]
+Description=进程流量监控助手 · Web 前端
+Documentation=https://github.com/JXMOJX/traffic-monitor
+# 采集端是可选依赖：它挂了前端仍要能起来并显示"等待采集服务"
+After=network-online.target traffic-monitor-collector.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tm
+Group=tm
+WorkingDirectory=/opt/traffic-monitor
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONIOENCODING=utf-8
+Environment=TM_IPC__HOST=127.0.0.1
+Environment=TM_IPC__PORT=9527
+Environment=TM_LOGGING__DIR=/var/log/traffic-monitor
+# 只监听回环：要对外提供访问请在前面放 nginx 并开启 TM_UI__REQUIRE_TOKEN
+ExecStart=/opt/traffic-monitor/.venv/bin/tm-ui --host 127.0.0.1 --port 5000
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/log/traffic-monitor
+PrivateTmp=yes
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

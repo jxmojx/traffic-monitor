@@ -1,0 +1,86 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "traffic-monitor"
+dynamic = ["version"]
+description = "进程级网络流量监控与配额断网（Windows C/S 架构：采集端 + Web 前端）"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "JXMOJX" }]
+keywords = ["network", "traffic-monitor", "windows", "npcap", "scapy", "flask", "observability"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Environment :: Win32 (MS Windows)",
+  "Topic :: System :: Networking :: Monitoring",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+]
+dependencies = [
+  "psutil>=5.9.0",
+  "Flask>=2.3.0",
+]
+
+[project.optional-dependencies]
+# 抓包能力单独成组：只想跑 UI / 演示 / 单元测试的机器不必装 scapy + Npcap
+capture = ["scapy>=2.5.0"]
+dev = ["ruff>=0.6", "wheel"]
+
+[project.scripts]
+tm-collector = "collector.main:main"
+tm-ui = "ui.app:main"
+tm-doctor = "common.doctor:main"
+
+[project.urls]
+Homepage = "https://github.com/JXMOJX/traffic-monitor"
+Repository = "https://github.com/JXMOJX/traffic-monitor.git"
+Documentation = "https://github.com/JXMOJX/traffic-monitor/blob/main/README.md"
+
+[tool.setuptools]
+# 三个顶层包显式声明：安装后 `from collector.storage import Storage` 才能解析
+packages = ["common", "collector", "ui"]
+
+[tool.setuptools.package-data]
+ui = ["templates/*.html", "static/*.css", "static/*.js", "static/*.svg", "static/*.ico"]
+
+[tool.setuptools.dynamic]
+version = { attr = "common.version.__version__" }
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+exclude = [".git", "__pycache__", "build", "dist", "runtime", "logs", "docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM"]
+ignore = [
+  "E501",   # 行宽由 formatter 负责，注释里的中文表格不强制截断
+  "B008",   # argparse/Flask 默认参数写法
+  "SIM105", # 代码中大量 `try/except: pass` 的收尾清理是刻意的
+  # 下面几条是"风格现代化"而非缺陷。本项目明确支持 Python 3.9，
+  # typing.List / %-格式化 在 3.9 上完全合法，批量改写只会制造无意义的 diff，
+  # 这类规则交给格式化工具按需处理。
+  "UP006",  # 不用 typing.List 而用 list[...]
+  "UP007",  # 不用 Union 而用 |
+  "UP031",  # 不用 %-格式化 而用 f-string
+  "UP032",
+  "UP034",
+  "UP035",  # typing.List 已弃用提示
+  "UP037",  # 去掉引号注解
+  "UP045",  # Optional[X] → X | None
+  # E402：collector/ui 的脚本入口需要先 sys.path 引导再 import 兄弟包，
+  # 这是"既能 pip 安装又能直接 python 跑"的代价，属于有意为之。
+  "E402",
+  "SIM112", # TM_* 环境变量名保持大写下发形式
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]           # 允许 assert False 风格占位
+"scripts/*" = ["T201"]         # 脚本允许 print

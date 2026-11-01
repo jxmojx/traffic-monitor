@@ -7,7 +7,6 @@
 """
 from __future__ import annotations
 
-import io
 import json
 import os
 import sys
@@ -19,8 +18,8 @@ for _path in (ROOT, os.path.join(ROOT, "ui")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from app import APP_VERSION, create_app            # noqa: E402
-from ipc_client import IpcError                    # noqa: E402
+from ui.app import APP_VERSION, create_app  # noqa: E402
+from ui.ipc_client import IpcError  # noqa: E402
 
 REALTIME = {
     "ts": "2026-09-24 10:00:00", "sample_seconds": 3.0,
@@ -162,8 +161,9 @@ class TestPages(UiTestBase):
         self.assertEqual(response.status_code, 200)
         html = response.data.decode("utf-8")
         self.assertIn("进程流量监控", html)
-        self.assertIn("__TM__", html)
-        self.assertIn("pollSeconds: 3.0", html)
+        # 配置改由 <body data-*> 传递（模板里不放内联 <script>，CSP 才能严格）
+        self.assertIn('data-poll-seconds="3.0"', html)
+        self.assertIn('src="/static/app.js"', html)
 
     def test_favicon(self):
         response = self.client.get("/favicon.ico")

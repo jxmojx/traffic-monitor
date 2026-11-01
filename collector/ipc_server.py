@@ -27,7 +27,6 @@ import socketserver
 import sys
 import threading
 import time
-import traceback
 from datetime import datetime
 from typing import Any, Callable, Dict, Optional
 
@@ -38,10 +37,17 @@ except ImportError:  # pragma: no cover
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from common.config import get_config
 
+from common import metrics
 from common.logging_setup import get_logger
-from common.protocol import (PROTOCOL_VERSION, ProtocolError, TokenError,
-                             encode_message, make_error, make_ok, read_token,
-                             recv_message, send_message, token_ok)
+from common.protocol import (
+    PROTOCOL_VERSION,
+    ProtocolError,
+    TokenError,
+    make_error,
+    make_ok,
+    read_token,
+    token_ok,
+)
 
 
 class _Handler(socketserver.StreamRequestHandler):
@@ -152,6 +158,7 @@ class IpcServer:
         self.port = int(port or cfg.ipc.port)
         self.max_message_bytes = int(cfg.ipc.max_message_bytes)
         self.require_token = bool(cfg.ipc.require_token)
+        self.token_file = cfg.ipc.token_file
         self.log = get_logger("ipc")
         self._pool = threading.BoundedSemaphore(int(cfg.ipc.max_workers))
         self._server: Optional[_ThreadingServer] = None
@@ -178,23 +185,32 @@ class IpcServer:
             "get_stats": self._cmd_stats,
             "get_health": self._cmd_health,
             "get_processes": self._cmd_processes,
+            "get_metrics": self._cmd_metrics,
         }
 
     # ------------------------------------------------------------------ 令牌
     def _load_token(self) -> str:
-        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                            "runtime", "ipc.token")
-        token = os.environ.get("TM_IPC_TOKEN") or read_token(path)
+        """读取（必要时生成）共享令牌。
+
+        路径必须来自 ``ipc.token_file``。早期版本这里写死
+        ``<项目根>/runtime/ipc.token``：一旦用户用配置文件或
+        ``TM_IPC__TOKEN_FILE`` 指定了别的位置，服务端仍去项目目录读写，
+        而前端按配置去新位置读——两边拿到不同令牌（甚至一边为空），
+        表现为前端每个请求都返回"IPC 令牌校验失败"。
+        """
+        env = os.environ.get("TM_IPC_TOKEN")
+        if env:
+            return env
+        token = read_token(self.token_file)
         if token:
             return token
         from common.protocol import ensure_token
-        return ensure_token(path)
+        return ensure_token(self.token_file)
 
     def _check_token(self, message: Dict[str, Any]) -> None:
         token = message.get("token")
-        if self.token:
-            if not token_ok(token, self.token):
-                raise TokenError("IPC 令牌校验失败")
+        if self.token and not token_ok(token, self.token):
+            raise TokenError("IPC 令牌校验失败")
 
     # ------------------------------------------------------------------ 路由
     def dispatch(self, message: Dict[str, Any]) -> Dict[str, Any]:
@@ -221,17 +237,28 @@ class IpcServer:
             return make_error(404, "未知命令: %s" % cmd)
         if not self._pool.acquire(blocking=True, timeout=10):
             self._stats["errors"] += 1
+            metrics.REGISTRY.counter("tm_ipc_requests_total", "IPC 命令数",
+                                     cmd=cmd, result="busy").inc()
             return make_error(503, "服务端繁忙，请稍后重试")
         try:
-            return make_ok(handler(params))
+            result = handler(params)
+            metrics.REGISTRY.counter("tm_ipc_requests_total", "IPC 命令数",
+                                     cmd=cmd, result="ok").inc()
+            return make_ok(result)
         except ValueError as exc:
             self._stats["errors"] += 1
+            metrics.REGISTRY.counter("tm_ipc_requests_total", "IPC 命令数",
+                                     cmd=cmd, result="error").inc()
             return make_error(400, "参数错误: %s" % exc)
         except ProtocolError as exc:
             self._stats["errors"] += 1
+            metrics.REGISTRY.counter("tm_ipc_requests_total", "IPC 命令数",
+                                     cmd=cmd, result="error").inc()
             return make_error(400, str(exc))
         except Exception as exc:
             self._stats["errors"] += 1
+            metrics.REGISTRY.counter("tm_ipc_requests_total", "IPC 命令数",
+                                     cmd=cmd, result="error").inc()
             self.log.exception("命令 %s 执行失败", cmd)
             return make_error(500, "命令执行失败: %s" % exc)
         finally:
@@ -352,6 +379,10 @@ class IpcServer:
             return {"processes": []}
         return {"processes": self.aggregator.known_processes()}
 
+    def _cmd_metrics(self, _params: Dict[str, Any]) -> Dict[str, Any]:
+        """返回本进程全部指标的 Prometheus 文本（供前端 ``/metrics`` 合并）。"""
+        return {"text": metrics.REGISTRY.render()}
+
     # ------------------------------------------------------------------ 生命周期
     def start(self) -> None:
         server = _ThreadingServer((self.host, self.port), _Handler)
@@ -390,10 +421,10 @@ class IpcServer:
 
 
 if __name__ == "__main__":
-    from storage import Storage
-    from aggregator import Aggregator
-    from pid_mapper import PidMapper
-    from sniffer import PacketSniffer
+    from collector.aggregator import Aggregator
+    from collector.pid_mapper import PidMapper
+    from collector.sniffer import PacketSniffer
+    from collector.storage import Storage
 
     mapper = PidMapper()
     mapper.start()

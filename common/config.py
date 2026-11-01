@@ -84,6 +84,16 @@ class UiCfg:
     host: str = "127.0.0.1"
     port: int = 5000
     poll_seconds: float = 3.0
+    #: 写接口（改规则/解封）是否只允许本机来源；监听 0.0.0.0 时应保持 True
+    allow_remote_writes: bool = False
+    #: 写接口是否要求共享令牌（``X-TM-Token``）；与 IPC 令牌同一套生成逻辑
+    require_token: bool = False
+    #: 令牌文件路径（require_token=True 时读取/首次生成）
+    token_file: str = "runtime/ui.token"
+    #: 写接口限速（每 IP 每路径 每分钟次数），用来兜住脚本误刷防火墙
+    write_rate_per_minute: int = 30
+    #: 是否附加 CSP / X-Frame-Options 等安全响应头
+    security_headers: bool = True
 
 
 @dataclass
@@ -95,6 +105,8 @@ class LoggingCfg:
     max_bytes: int = 5 * 1024 * 1024
     backup_count: int = 5
     console: bool = True
+    #: True 时每条日志输出一行 JSON（便于 Loki/ELK/`jq` 直接消费），默认人读格式
+    json_logs: bool = False
 
 
 @dataclass
@@ -111,6 +123,7 @@ class Config:
         self.storage.db_path = _absolute(self.storage.db_path)
         self.logging.dir = _absolute(self.logging.dir)
         self.ipc.token_file = _absolute(self.ipc.token_file)
+        self.ui.token_file = _absolute(self.ui.token_file)
 
     # ---------- 序列化 ----------
     def to_dict(self) -> Dict[str, Any]:

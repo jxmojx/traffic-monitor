@@ -4,6 +4,14 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---- 打包产物 ----
+build/
+dist/
+.tmp_install/
 
 # ---- 虚拟环境 ----
 venv/
@@ -35,4 +43,8 @@ desktop.ini
 # ---- 演示视频（体积大，单独提交或放网盘）----
 *.mp4
 
-# 注意：docs/ 是交付物（设计文档、报告、演示脚本），不要忽略。
+# ---- 文档已外置，不入仓库 ----
+# 课程文档/演示视频/报告等已移到仓库外的 D:\网络项目\docs\ 单独管理。
+# 仓库内仅保留《使用手册.md》这一份面向用户的上手指南。
+docs/*
+!docs/使用手册.md

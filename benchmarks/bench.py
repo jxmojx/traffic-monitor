@@ -20,7 +20,6 @@
 from __future__ import annotations
 
 import argparse
-import io
 import json
 import os
 import random
@@ -36,12 +35,10 @@ for _path in (PROJECT_ROOT, os.path.join(PROJECT_ROOT, "collector"),
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from aggregator import Aggregator                    # noqa: E402
-from ipc_server import IpcServer                     # noqa: E402
-from pid_mapper import PidMapper                     # noqa: E402
-from sniffer import PacketSniffer                    # noqa: E402
-from storage import RuleStore, Storage               # noqa: E402
-from ipc_client import IpcClient                     # noqa: E402
+from collector.ipc_server import IpcServer  # noqa: E402
+from collector.sniffer import PacketSniffer  # noqa: E402
+from collector.storage import Storage  # noqa: E402
+from ui.ipc_client import IpcClient  # noqa: E402
 
 LOCAL = "10.0.0.5"
 REMOTE = "142.250.72.14"

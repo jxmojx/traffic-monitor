@@ -39,8 +39,9 @@ except ImportError:  # pragma: no cover
 
 import psutil
 
-from storage import RuleStore
-from sysutil import is_admin, run_powershell, safe_stem
+from collector.storage import RuleStore
+from collector.sysutil import is_admin, run_powershell, safe_stem
+from common import metrics
 
 VALID_ACTIONS = ("alert", "block")
 RULE_PREFIX = "TM_Block_"
@@ -253,6 +254,10 @@ class RulesEngine:
 
         self._last_alert[(name, rule.action)] = time.time()
         self._stats["alerts"] += 1
+        metrics.REGISTRY.counter("tm_rule_alerts_total", "规则触发的告警数",
+                                 action=rule.action).inc()
+        if level == "blocked":
+            metrics.REGISTRY.counter("tm_rule_blocks_total", "成功断网的次数").inc()
         # 用日志而不是 print：以计划任务运行时没有控制台，print 的消息会直接丢失；
         # 写成日志才能进 logs/collector.log 供事后排查。
         _log.warning("%s（%s，当日 %.1fMB / 配额 %.1fMB）",
@@ -321,7 +326,7 @@ class RulesEngine:
         return True, rn
 
     def _block_with_netsh(self, rn: str, exe: str, detail: str = "") -> Tuple[bool, str]:
-        from sysutil import run
+        from collector.sysutil import run
 
         self._backend = "netsh"
         for direction in ("out", "in"):
@@ -421,7 +426,7 @@ class RulesEngine:
                 removed = 0
         if removed == 0:
             # v1 的规则名不带哈希，直接按老名字删一遍，避免升级后残留
-            from sysutil import run
+            from collector.sysutil import run
             run(["netsh", "advfirewall", "firewall", "delete", "rule",
                  "name=%s%s" % (RULE_PREFIX, stem)], timeout=self.cmd_timeout)
         return removed

@@ -1,0 +1,129 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  test:
+    name: 测试 (${{ matrix.os }} / py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    # 断网动作依赖 Windows 防火墙，Linux 上只验证"可移植的那部分"：
+    # 它作为兼容性信号，不阻塞合并（真正的门禁是 windows-latest 全绿）。
+    continue-on-error: ${{ matrix.os == 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.9", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      # capture extra 带 scapy：采集链路的核心依赖，缺了它一部分单测会被 skip，
+      # 与其在 CI 里"绿得稀里糊涂"，不如装上让所有用例真的跑一遍。
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,capture]"
+
+      - name: 代码风格（ruff）
+        run: python -m ruff check .
+
+      - name: 单元测试
+        run: python -m unittest discover -s tests -t . -v
+
+      - name: 构建 wheel
+        run: python -m pip wheel . -w dist --no-deps
+
+      - name: 校验 wheel 内容（模板/静态资源/入口点）
+        shell: python
+        run: |
+          import glob, zipfile
+          wheel = glob.glob("dist/*.whl")[0]
+          names = zipfile.ZipFile(wheel).namelist()
+          required = ["ui/templates/index.html", "ui/templates/api_docs.html",
+                      "ui/static/app.js", "ui/static/docs.js", "common/metrics.py"]
+          missing = [n for n in required if n not in names]
+          assert not missing, "wheel 缺少文件: %s" % missing
+          assert any(n.endswith("entry_points.txt") for n in names), "wheel 缺少入口点"
+          print("wheel OK:", wheel, len(names), "files")
+
+      - name: 上传 wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}-py${{ matrix.python }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  docker:
+    name: 镜像构建与探针
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 构建镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: traffic-monitor:ci
+
+      - name: 起容器并跑探针
+        run: |
+          set -eux
+          docker run -d --name tm -p 5000:5000 \
+            -e TM_IPC__HOST=127.0.0.1 traffic-monitor:ci
+          for i in $(seq 1 30); do
+            if docker exec tm python -m common.healthcheck --quiet; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:5000/api/openapi.json | head -c 200
+          echo
+          curl -fsS http://127.0.0.1:5000/metrics | grep -E '^tm_(build_info|collector_up)'
+          docker logs tm | tail -30
+
+  deploy-check:
+    name: 部署自检（tm-doctor）
+    runs-on: windows-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: 安装
+        run: python -m pip install -e ".[dev,capture]"
+      # 只要求"不再有 FAIL"：GitHub runner 没有 Npcap、也不是管理员，
+      # 这两项按设计就是 WARN，用 --strict 反而会让 CI 永远红。
+      - name: tm-doctor --json
+        shell: pwsh
+        run: |
+          tm-doctor --json | Tee-Object -FilePath doctor.json
+          $report = Get-Content doctor.json -Raw | ConvertFrom-Json
+          $report.checks | Format-Table level, item, detail
+          $fails = @($report.checks | Where-Object { $_.level -eq 'FAIL' })
+          if ($fails.Count -gt 0) {
+            Write-Error ("部署自检存在 FAIL 项: " + ($fails.item -join ', '))
+            exit 1
+          }
+          Write-Host "整体等级: $($report.level)，FAIL 0 项"

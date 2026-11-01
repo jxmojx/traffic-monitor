@@ -1,8 +1,13 @@
 # 运行依赖（Python 3.9+，Windows 10/11 64 位）
-# 安装：pip install -r requirements.txt
 #
-# 说明：
-#   * psutil  —— 读取进程名/可执行文件路径、建立端口与 PID 的映射
+# 注意：**唯一事实源是 pyproject.toml**（含 extras 与三个命令行入口）。
+#     python -m pip install -e .                 # 运行依赖 + tm-collector/tm-ui/tm-doctor
+#     python -m pip install -e ".[dev,capture]"  # 再加 ruff / wheel / scapy
+#
+# 保留本文件是为了兼容老流程（`pip install -r requirements.txt`）与
+# "不想装这个包、只想跑起脚本"的场景。两者内容保持一致。
+#
+#   * psutil  —— 读取进程名/可执行文件路径、建立端口与 PID 的映射（跨平台）
 #   * scapy   —— 抓包（Windows 上依赖 Npcap，需勾选 WinPcap API 兼容模式）
 #   * flask   —— Web 前端（后台采集进程不依赖它，两个进程可分开部署）
 #

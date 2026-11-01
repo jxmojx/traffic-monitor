@@ -1,0 +1,35 @@
+[Unit]
+Description=进程流量监控助手 · 采集端（本机抓包 + 配额断网）
+Documentation=https://github.com/JXMOJX/traffic-monitor
+# 抓包需要 CAP_NET_RAW；断网走 iptables/nft，因此这里直接给 NET_ADMIN。
+# 不写 After=network-online 的话，开机时网卡还没就绪，scapy 会绑定失败。
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 换成实际部署用户；该用户需要 CAP_NET_RAW（见 AmbientCapabilities）
+User=tm
+Group=tm
+WorkingDirectory=/opt/traffic-monitor
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONIOENCODING=utf-8
+Environment=TM_STORAGE__DB_PATH=/var/lib/traffic-monitor/traffic.db
+Environment=TM_LOGGING__DIR=/var/log/traffic-monitor
+Environment=TM_IPC__TOKEN_FILE=/var/lib/traffic-monitor/ipc.token
+# 注意：Linux 上没有 Windows 防火墙，block 动作会降级为"只告警"（程序日志里会说明），
+# 想真正阻断请用 --no-capture 之外的方式自行接 iptables，或直接在 Windows 上跑。
+ExecStart=/opt/traffic-monitor/.venv/bin/tm-collector --port 9527
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/traffic-monitor /var/log/traffic-monitor
+PrivateTmp=yes
+Restart=on-failure
+RestartSec=5
+# 退出前程序会 flush 最后一个窗口；SIGTERM 给它 10 秒收尾时间
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

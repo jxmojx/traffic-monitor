@@ -1,5 +1,6 @@
 @echo off
 chcp 65001 >nul
+setlocal
 rem ============================================================
 rem  进程流量监控 · 演示模式（不需要管理员 / 不需要 Npcap）
 rem
@@ -12,5 +13,14 @@ echo ============================================================
 echo  演示模式：构造流量，无需 Npcap / 管理员权限
 echo  启动后另开一个窗口运行 run_ui.bat 即可看到数据
 echo ============================================================
+
+where tm-collector >nul 2>nul
+if errorlevel 1 goto legacy
+tm-collector --demo %*
+goto done
+
+:legacy
 python collector\main.py --demo %*
-pause
+
+:done
+if not "%TM_NO_PAUSE%"=="1" pause

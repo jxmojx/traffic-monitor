@@ -1,0 +1,55 @@
+/* 接口文档页样式（与主面板同色系，独立文件以满足 CSP style-src 'self'） */
+:root {
+  --bg: #0d1117; --panel: #161b22; --border: #30363d;
+  --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
+  --get: #3fb950; --post: #d29922;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 28px 20px 60px; background: var(--bg); color: var(--text);
+  font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+header { max-width: 1080px; margin: 0 auto 22px; }
+h1 { font-size: 20px; margin: 0 0 6px; font-weight: 600; }
+.meta { color: var(--muted); font-size: 13px; }
+.meta code, .meta a { color: var(--accent); }
+.toolbar { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.toolbar input {
+  flex: 1 1 260px; padding: 7px 10px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--panel); color: var(--text);
+}
+.toolbar a {
+  color: var(--accent); text-decoration: none; padding: 7px 12px;
+  border: 1px solid var(--border); border-radius: 6px; font-size: 13px;
+}
+main { max-width: 1080px; margin: 0 auto; }
+section { margin-bottom: 26px; }
+h2 {
+  font-size: 14px; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--muted); margin: 0 0 10px; font-weight: 600;
+}
+.op {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  margin-bottom: 10px; overflow: hidden;
+}
+.op > summary {
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+  cursor: pointer; list-style: none;
+}
+.op > summary::-webkit-details-marker { display: none; }
+.method {
+  font: 600 11px/1 ui-monospace, monospace; padding: 5px 8px; border-radius: 4px;
+  color: #0d1117; background: var(--get); min-width: 52px; text-align: center;
+}
+.method.post { background: var(--post); }
+.path { font-family: ui-monospace, monospace; font-size: 13px; color: var(--text); }
+.summary { color: var(--muted); font-size: 13px; margin-left: auto; text-align: right; }
+.body { padding: 4px 14px 16px; border-top: 1px solid var(--border); }
+.desc { color: var(--muted); font-size: 13px; margin: 12px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 500; font-size: 12px; }
+code { font-family: ui-monospace, monospace; font-size: 12.5px; }
+.empty { color: var(--muted); }
+.err { color: #f85149; }
+footer { max-width: 1080px; margin: 40px auto 0; color: var(--muted); font-size: 12px; }

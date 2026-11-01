@@ -7,7 +7,7 @@
 <link rel="icon" href="/favicon.ico" type="image/svg+xml">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<body data-poll-seconds="{{ poll_seconds }}" data-version="{{ version }}">
 
 <header class="topbar">
   <div class="brand">
@@ -239,9 +239,6 @@
 
 <div class="toast" id="toast"></div>
 
-<script>
-  window.__TM__ = { pollSeconds: {{ poll_seconds }} };
-</script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -17,10 +16,8 @@ for _path in (ROOT, os.path.join(ROOT, "collector")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from common import config as config_mod
-from common.config import (PROJECT_ROOT, Config, bootstrap_sys_path, get_config,
-                           load_config, set_config)
-from sysutil import is_admin, run, safe_stem
+from collector.sysutil import is_admin, run, safe_stem
+from common.config import PROJECT_ROOT, bootstrap_sys_path, get_config, load_config, set_config
 from tests.helpers import TempDir
 
 

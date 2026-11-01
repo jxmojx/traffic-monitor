@@ -17,9 +17,8 @@ for _p in (ROOT, os.path.join(ROOT, "collector"), os.path.join(ROOT, "ui")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from sniffer import PROTO_TCP, PROTO_UDP, PacketSniffer
-
-from tests.helpers import FakeMapper, collector_config, fake_entry
+from collector.sniffer import PROTO_TCP, PROTO_UDP, PacketSniffer
+from tests.helpers import FakeMapper, collector_config
 
 
 class Entry(SimpleNamespace):

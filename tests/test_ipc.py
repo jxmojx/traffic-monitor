@@ -13,7 +13,6 @@ import json
 import os
 import socket
 import sys
-import tempfile
 import threading
 import time
 import unittest
@@ -27,9 +26,9 @@ for _path in (ROOT, os.path.join(ROOT, "collector")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from ipc_server import IpcServer
-from rules import RulesEngine
-from storage import RuleStore, Storage
+from collector.ipc_server import IpcServer
+from collector.rules import RulesEngine
+from collector.storage import RuleStore, Storage
 from common.protocol import encode_message, make_request, recv_message
 from tests.helpers import TempDir
 from ui.ipc_client import IpcClient, IpcError

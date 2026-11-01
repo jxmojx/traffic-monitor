@@ -14,11 +14,10 @@ for _p in (ROOT, os.path.join(ROOT, "collector"), os.path.join(ROOT, "ui")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from aggregator import Aggregator
-from rules import RulesEngine
-from sniffer import PROTO_TCP, PROTO_UDP, PacketSniffer
-from storage import RuleStore, Storage
-
+from collector.aggregator import Aggregator
+from collector.rules import RulesEngine
+from collector.sniffer import PROTO_UDP, PacketSniffer
+from collector.storage import RuleStore, Storage
 from tests.helpers import FakeMapper, collector_config, fake_entry
 
 MB = 1024 * 1024

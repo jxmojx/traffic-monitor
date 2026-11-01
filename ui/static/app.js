@@ -2,7 +2,11 @@
 (function () {
   'use strict';
 
-  var CFG = window.__TM__ || {};
+  // 配置从 <body data-*> 读取：模板里不再有内联 <script>，
+  // 这样响应头可以下严格的 CSP script-src 'self'（禁内联脚本）。
+  var BODY = document.body || {};
+  var DATA = BODY.dataset || {};
+  var CFG = { pollSeconds: DATA.pollSeconds, version: DATA.version };
   var POLL = Math.max(1, Number(CFG.pollSeconds) || 3);
   var HISTORY_POINTS = 60;
 

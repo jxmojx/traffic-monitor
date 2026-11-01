@@ -28,7 +28,7 @@ for _path in (ROOT, os.path.join(ROOT, "ui"), os.path.join(ROOT, "collector")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from ipc_client import IpcClient, IpcError        # noqa: E402
+from ui.ipc_client import IpcClient, IpcError  # noqa: E402
 
 PY = sys.executable
 
@@ -69,13 +69,15 @@ def run_smoke() -> int:
     })
 
     log_path = os.path.join(tmp, "collector.log")
-    log_file = open(log_path, "w", encoding="utf-8")
     say("启动采集服务", "端口 %d，数据库 %s" % (port, db_path))
-    proc = subprocess.Popen(
-        [PY, os.path.join(ROOT, "collector", "main.py"), "--demo",
-         "--db", db_path, "--port", str(port)],
-        cwd=ROOT, env=env, stdout=log_file, stderr=subprocess.STDOUT,
-    )
+    # 子进程启动后父进程即可关闭写句柄：Popen 已经把 fd 复制给子进程，
+    # 日志照常写进 collector.log，这里用 with 保证异常路径也不泄漏句柄。
+    with open(log_path, "w", encoding="utf-8") as log_file:
+        proc = subprocess.Popen(
+            [PY, os.path.join(ROOT, "collector", "main.py"), "--demo",
+             "--db", db_path, "--port", str(port)],
+            cwd=ROOT, env=env, stdout=log_file, stderr=subprocess.STDOUT,
+        )
 
     client = IpcClient(port=port, token=None, timeout=10.0)
     try:

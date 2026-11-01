@@ -1,0 +1,62 @@
+# 演示栈：一条命令看到完整界面（采集端用 --demo 合成流量，不碰真实网卡）。
+#
+#   docker compose up --build      # 然后打开 http://127.0.0.1:5000
+#
+# 注意两点（都是有意为之，别当成 bug）：
+# 1. 容器里看不到宿主机网卡，所以采集端只能是 demo 模式；真实抓包请裸机运行。
+# 2. 写接口默认只允许回环来源。从宿主机浏览器点"添加规则"时，来源是 docker
+#    网桥地址（非回环），因此演示栈显式打开 TM_UI__ALLOW_REMOTE_WRITES。
+#    只在本地演示这么用；放到任何共享环境前请改回 false 并配上 TM_UI__REQUIRE_TOKEN。
+name: traffic-monitor
+
+services:
+  collector:
+    build: .
+    image: traffic-monitor:3.0.0
+    command: ["tm-collector", "--demo", "--no-capture", "--port", "9527"]
+    environment:
+      TM_LOGGING__LEVEL: INFO
+      TM_LOGGING__JSON_LOGS: "true"
+      TM_COLLECTOR__WINDOW_SECONDS: "10"
+      TM_STORAGE__DB_PATH: /app/data/traffic.db
+      TM_IPC__TOKEN_FILE: /app/runtime/ipc.token
+      TM_IPC__HOST: 0.0.0.0        # 容器内要跨容器通信，必须监听所有接口
+    volumes:
+      - data:/app/data
+      - runtime:/app/runtime
+      - logs:/app/logs
+    expose:
+      - "9527"
+    restart: unless-stopped
+
+  ui:
+    build: .
+    image: traffic-monitor:3.0.0
+    command: ["tm-ui", "--host", "0.0.0.0", "--port", "5000", "--ipc-port", "9527"]
+    environment:
+      TM_IPC__HOST: collector
+      TM_IPC__PORT: "9527"
+      TM_IPC__TOKEN_FILE: /app/runtime/ipc.token
+      TM_UI__HOST: 0.0.0.0
+      TM_UI__ALLOW_REMOTE_WRITES: "true"   # 仅演示：真实部署请保持 false
+      TM_LOGGING__JSON_LOGS: "true"
+    ports:
+      - "5000:5000"
+    volumes:
+      - runtime:/app/runtime            # 与采集端共享同一份 IPC 令牌
+      - logs:/app/logs
+    depends_on:
+      collector:
+        condition: service_started
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-m", "common.healthcheck", "--quiet"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  data:
+  runtime:
+  logs:

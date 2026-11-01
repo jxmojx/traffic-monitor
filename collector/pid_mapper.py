@@ -17,15 +17,14 @@
    因此映射值扩展为 (pid, 进程名, 可执行文件路径)。
 """
 from __future__ import annotations
-import logging
 
+import logging
 import os
 import sys
 import threading
 import time
 from collections import OrderedDict, namedtuple
 from typing import Callable, Dict, Iterable, Optional, Tuple
-
 
 _log = logging.getLogger("collector.pid_mapper")
 try:  # 让本文件可以被单独执行（python pid_mapper.py）用于自测
@@ -215,7 +214,6 @@ def _source_from_psutil():
 
 
 if __name__ == "__main__":
-    import time as _time
 
     mapper = PidMapper()
     mapper.refresh()

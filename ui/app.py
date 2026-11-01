@@ -16,23 +16,31 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from datetime import datetime
 from typing import Any, Dict, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from flask import (Flask, Response, jsonify, render_template, request,
-                   send_file)
+from flask import Flask, Response, g, jsonify, render_template, request
 
+from common import metrics
 from common.config import bootstrap_sys_path, get_config, load_config
+from common.console import ensure_utf8_streams
 from common.logging_setup import setup_logging
 from common.protocol import PROTOCOL_VERSION
+from common.version import __version__
 
 bootstrap_sys_path()
 
-from ipc_client import IpcClient, IpcError
+from ui.ipc_client import IpcClient, IpcError
+from ui.openapi import build_spec
+from ui.security import install_security
 
-APP_VERSION = "2.0"
+#: 页面页脚 / 健康检查显示的版本：统一取 ``common.version``，不再手写 "2.0"
+APP_VERSION = __version__
+
+PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
 
 def create_app(config=None, client=None) -> Flask:
@@ -42,6 +50,8 @@ def create_app(config=None, client=None) -> Flask:
     app.config["TM_CONFIG"] = cfg
 
     state: Dict[str, Any] = {"client": client}
+    # 每个 app 一个注册表：测试里反复 create_app() 不会互相污染指标
+    reg = metrics.Registry("tm")
 
     def get_client() -> IpcClient:
         if state["client"] is None:
@@ -55,10 +65,36 @@ def create_app(config=None, client=None) -> Flask:
     def fail(message: str, code: int = 502) -> Tuple[Response, int]:
         return jsonify({"ok": False, "error": message}), code
 
+    # -------------------------------------------------------------- 指标埋点
+    @app.before_request
+    def _metrics_before():
+        g.tm_started = time.perf_counter()
+
+    @app.after_request
+    def _metrics_after(response: Response) -> Response:
+        started = getattr(g, "tm_started", None)
+        # /metrics 自身不计数，避免抓取流量污染 QPS 曲线
+        if started is not None and request.path != "/metrics":
+            reg.histogram("tm_http_request_seconds", "HTTP 请求耗时（秒）",
+                          method=request.method).observe(time.perf_counter() - started)
+            reg.counter("tm_http_requests_total", "HTTP 请求总数",
+                        method=request.method,
+                        status=str(response.status_code)).inc()
+            if response.status_code >= 500:
+                reg.counter("tm_http_errors_total", "HTTP 5xx 响应数",
+                            method=request.method).inc()
+        return response
+
     @app.errorhandler(IpcError)
     def _handle_ipc_error(exc: IpcError):
         # 采集端没启动是最常见的情况，503 让前端可以显示"等待采集服务"
+        reg.counter("tm_ipc_errors_total", "IPC 调用失败数",
+                    code=str(exc.code)).inc()
         return fail(str(exc), 503 if exc.code == 503 else 502)
+
+    # -------------------------------------------------------------- 安全策略
+    # 写接口默认只允许本机、可选令牌、限速、统一安全响应头（见 ui/security.py）
+    app.extensions["tm_limiter"] = install_security(app, cfg)
 
     @app.errorhandler(404)
     def _not_found(_exc):
@@ -200,6 +236,50 @@ def create_app(config=None, client=None) -> Flask:
                       "now": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
         return jsonify({"ok": True, "data": info})
 
+    # ------------------------------------------------------------------ 指标
+    @app.route("/metrics")
+    def metrics_endpoint():
+        """Prometheus 抓取端点：前端自身指标 + 采集端指标（尽力而为）。
+
+        采集端不可达时**不返回 5xx**：抓取失败会让整个告警链路抖动，
+        这里改为 ``tm_collector_up 0``，让"采集端掉了"成为一条可告警的指标。
+        """
+        collector_up = reg.gauge("tm_collector_up", "采集端 IPC 是否可达（1/0）")
+        registry_build = reg.gauge("tm_build_info", "构建信息（值恒为 1）",
+                                   version=APP_VERSION,
+                                   protocol=str(PROTOCOL_VERSION))
+        registry_build.set(1)
+        collector_text = ""
+        try:
+            payload = get_client().request("get_metrics") or {}
+        except IpcError:
+            collector_up.set(0)
+        else:
+            collector_up.set(1)
+            collector_text = payload.get("text") or ""
+        # 注意顺序：先更新 gauge 再 render，否则本次抓取渲染的是上一次的值
+        parts = [reg.render()]
+        if collector_text:
+            parts.append(collector_text if collector_text.endswith("\n")
+                         else collector_text + "\n")
+        body = "".join(part for part in parts if part)
+        return Response(body, mimetype=PROMETHEUS_CONTENT_TYPE)
+
+    # ------------------------------------------------------------------ 契约
+    @app.route("/api/openapi.json")
+    def openapi_json():
+        """机器可读的 OpenAPI 3.0 契约（可导入 Postman/Apifox/Swagger Editor）。"""
+        response = jsonify(build_spec())
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+    @app.route("/api/docs")
+    def api_docs():
+        """自带渲染页：不引 CDN，断网机房也能查接口。"""
+        return render_template("api_docs.html",
+                               version=APP_VERSION,
+                               spec_url="/api/openapi.json")
+
     return app
 
 
@@ -214,6 +294,7 @@ def main(argv=None) -> int:
     parser.add_argument("--debug", action="store_true", help="调试模式")
     args = parser.parse_args(argv)
 
+    ensure_utf8_streams()
     cfg = load_config(args.config) if args.config else get_config()
     if args.host:
         cfg.ui.host = args.host

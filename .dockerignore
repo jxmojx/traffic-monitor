@@ -1,0 +1,26 @@
+# 让构建上下文保持干净：本地数据库、日志、缓存、课程材料都不该进镜像
+.git
+.github
+.gitignore
+.venv
+venv
+__pycache__
+*.pyc
+*.pyo
+*.egg-info
+build
+dist
+.pytest_cache
+.ruff_cache
+.tmp_install
+logs
+runtime
+data
+*.db
+*.db-wal
+*.db-shm
+docs
+benchmarks
+*.docx
+*.mp4
+traffic-monitor*.zip

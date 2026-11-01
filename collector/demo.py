@@ -15,14 +15,11 @@
 用 ``python collector/main.py --demo`` 启动即可。
 """
 from __future__ import annotations
-import logging
 
-import os
+import logging
 import random
 import threading
-import time
-from typing import Dict, List, Optional, Tuple
-
+from typing import Dict, List, Optional
 
 _log = logging.getLogger("collector.demo")
 try:

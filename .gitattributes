@@ -1,0 +1,29 @@
+# 统一换行符：Windows 脚本必须 CRLF，否则 cmd.exe 解析 goto/label/多行 if 会出错
+# （v3 就踩过一次：用编辑器把 run_ui.bat 存成 LF，运行时把带引号的路径当成命令执行，
+#  报「'D:\...\' 不是内部或外部命令」。见 docs/简历素材.md 的排错记录。）
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+*.psm1  text eol=crlf
+
+*.py    text eol=lf
+*.md    text eol=lf
+*.json  text eol=lf
+*.toml  text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.cfg   text eol=lf
+*.txt   text eol=lf
+*.service text eol=lf
+Makefile text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+
+# 二进制与产物
+*.db    binary
+*.whl   binary
+*.zip   binary
+*.docx  binary
+*.mp4   binary
+*.png   binary
+*.ico   binary

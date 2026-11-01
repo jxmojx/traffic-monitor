@@ -16,8 +16,8 @@ for _p in (ROOT, os.path.join(ROOT, "collector"), os.path.join(ROOT, "ui")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from rules import RULE_PREFIX, Rule, RulesEngine
-from storage import RuleStore
+from collector.rules import RULE_PREFIX, Rule, RulesEngine
+from collector.storage import RuleStore
 
 EXE = r"C:\Program Files\App\chrome.exe"
 MB = 1024 * 1024

@@ -13,7 +13,7 @@ for _p in (ROOT, os.path.join(ROOT, "collector"), os.path.join(ROOT, "ui")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from storage import SCHEMA_VERSION, RuleStore, Storage
+from collector.storage import SCHEMA_VERSION, RuleStore, Storage
 
 TS_FORMAT = "%Y-%m-%d %H:%M:%S"
 

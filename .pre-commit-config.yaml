@@ -1,0 +1,41 @@
+# pre-commit：提交前把"机器能查的"都查掉，人只 review 逻辑。
+#
+# 安装：python -m pip install pre-commit && pre-commit install
+# 手动全量跑：pre-commit run --all-files
+#
+# 设计取舍：单元测试只挂在 pre-push（22 秒对每次 commit 太久，
+# 会让人直接 --no-verify 绕过，反而失去意义）。
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: \.(md|mp4|db)$
+      - id: end-of-file-fixer
+        exclude: \.(mp4|db)$
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=2048"]     # 仓库里有演示 mp4，给到 2MB 以上余量
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+        exclude: \.(bat|ps1)$
+
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff（代码风格 + 未用导入 + 常见 bug）
+        entry: python -m ruff check --force-exclude
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: true
+
+      - id: unittest
+        name: unittest（全量，推送到远端前跑一次）
+        entry: python -m unittest discover -s tests -t .
+        language: system
+        pass_filenames: false
+        stages: [pre-push]
+        verbose: true

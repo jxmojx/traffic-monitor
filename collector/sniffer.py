@@ -30,17 +30,15 @@
   ``AsyncSniffer.stop()``，随时可以停。
 """
 from __future__ import annotations
-import logging
 
+import logging
 import os
 import queue
-import socket
 import sys
 import threading
 import time
 from collections import Counter
 from typing import Any, Callable, Dict, Optional, Tuple
-
 
 _log = logging.getLogger("collector.sniffer")
 try:
@@ -50,7 +48,8 @@ except ImportError:  # pragma: no cover
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from common.config import get_config
 
-from pid_mapper import PidMapper
+from collector.pid_mapper import PidMapper
+from common import metrics
 
 PROTO_TCP = "TCP"
 PROTO_UDP = "UDP"
@@ -116,7 +115,7 @@ class PacketSniffer:
             _log.warning(self._error)
             return False
         try:
-            from scapy.all import AsyncSniffer   # 延迟导入，测试环境无需 scapy
+            from scapy.all import AsyncSniffer  # 延迟导入，测试环境无需 scapy
         except Exception as exc:
             self._state = "unavailable"
             self._error = "scapy 不可用: %s（请 pip install scapy 并安装 Npcap）" % exc
@@ -177,6 +176,8 @@ class PacketSniffer:
         except queue.Full:
             with self._lock:
                 self._queue_dropped += 1
+            metrics.REGISTRY.counter(
+                "tm_sniffer_dropped_total", "队列满而丢弃的报文数").inc()
             return False
 
     # ------------------------------------------------------------------ 公开入口（可测试）
@@ -210,8 +211,7 @@ class PacketSniffer:
                 self._commit(pending, now, counters)
                 pending = {}
                 counters = {"seen": 0, "attributed": 0}
-                last_flush = now
-            # 网络环境可能变化（插拔网卡/VPN 上线），周期性刷新本机地址集合
+                last_flush = now            # 网络环境可能变化（插拔网卡/VPN 上线），周期性刷新本机地址集合
             if now - self._last_ip_refresh >= self._local_ip_refresh:
                 self._local_ips = self.pid_mapper.refresh_local_ips()
                 self._last_ip_refresh = now
@@ -273,6 +273,14 @@ class PacketSniffer:
                 self._packets_seen += counters["seen"]
                 self._packets_attributed += counters["attributed"]
             self._last_commit = now
+        # 指标上报放在锁外：计数器自身有锁，避免嵌套持锁放大争用
+        seen = counters["seen"] if counters is not None else sum(
+            d["in_pkts"] + d["out_pkts"] for d in pending.values())
+        attributed = counters["attributed"] if counters is not None else seen
+        metrics.REGISTRY.counter("tm_sniffer_packets_total",
+                                 "抓到的报文数（本机收发）").inc(seen)
+        metrics.REGISTRY.counter("tm_sniffer_attributed_total",
+                                 "成功归属到进程的报文数").inc(attributed)
 
     # ------------------------------------------------------------------ 读取
     def flush(self) -> None:
@@ -316,14 +324,14 @@ class PacketSniffer:
 
     def stats(self) -> Dict[str, Any]:
         with self._lock:
-            totals = dict(
-                packets=int(self._packets_seen),
-                attributed_packets=int(self._packets_attributed),
-                unattributed_bytes=int(self._unattributed_bytes),
-                unattributed_pkts=int(self._unattributed_pkts),
-                queue_dropped=int(self._queue_dropped),
-                queue_size=self._q.qsize(),
-            )
+            totals = {
+                "packets": int(self._packets_seen),
+                "attributed_packets": int(self._packets_attributed),
+                "unattributed_bytes": int(self._unattributed_bytes),
+                "unattributed_pkts": int(self._unattributed_pkts),
+                "queue_dropped": int(self._queue_dropped),
+                "queue_size": self._q.qsize(),
+            }
         total_bytes = sum(v["in_bytes"] + v["out_bytes"]
                           for v in self._totals.values()) + totals["unattributed_bytes"]
         totals["attributed_bytes"] = total_bytes - totals["unattributed_bytes"]

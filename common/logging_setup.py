@@ -10,15 +10,46 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 import logging.handlers
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 _CONFIGURED = False
 
 FORMAT = "%(asctime)s [%(levelname)s] %(threadName)-12s %(name)s: %(message)s"
+
+
+class JsonFormatter(logging.Formatter):
+    """一行一条 JSON：``{"ts","level","logger","thread","message",...}``。
+
+    容器里采集日志（Loki/ELK/``docker logs | jq``）不需要正则解析人读格式，
+    这是 ``logging.json_logs = true`` 时启用的格式。
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload = {
+            "ts": datetime.fromtimestamp(record.created, timezone.utc)
+                        .isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "level": record.levelname,
+            "logger": record.name,
+            "thread": record.threadName,
+            "message": record.getMessage(),
+        }
+        if record.exc_info:
+            payload["exception"] = self.formatException(record.exc_info)
+        for key in ("cmd", "pid", "proc", "extra_data"):
+            value = getattr(record, key, None)
+            if value is not None:
+                payload[key] = value
+        return json.dumps(payload, ensure_ascii=False)
+
+
+def build_formatter(json_logs: bool = False) -> logging.Formatter:
+    return JsonFormatter() if json_logs else logging.Formatter(FORMAT)
 
 
 def setup_logging(config=None, filename: str = "app.log",
@@ -34,11 +65,12 @@ def setup_logging(config=None, filename: str = "app.log",
     max_bytes = int(getattr(log_cfg, "max_bytes", 5 * 1024 * 1024))
     backup_count = int(getattr(log_cfg, "backup_count", 5))
     console = bool(getattr(log_cfg, "console", True))
+    json_logs = bool(getattr(log_cfg, "json_logs", False))
 
     root = logging.getLogger()
     root.setLevel(getattr(logging, str(level_name).upper(), logging.INFO))
 
-    formatter = logging.Formatter(FORMAT)
+    formatter = build_formatter(json_logs)
 
     if log_dir:
         log_dir.mkdir(parents=True, exist_ok=True)
