@@ -14,7 +14,7 @@ if %errorlevel% neq 0 (
 )
 
 cd /d "%~dp0"
-set PY=E:\Toolware\py\python3.9\python.exe
+set PY=%~dp0.venv\Scripts\python.exe
 
 echo ============================================================
 echo [1/4] 停止已在运行的采集/前端进程（释放端口）

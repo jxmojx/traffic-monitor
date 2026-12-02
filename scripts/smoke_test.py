@@ -28,7 +28,11 @@ for _path in (ROOT, os.path.join(ROOT, "ui"), os.path.join(ROOT, "collector")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from ui.ipc_client import IpcClient, IpcError  # noqa: E402
+# 注意：IpcClient 不能直接用模块级 import 的默认配置。``common.config.get_config()``
+# 在 import 时按当时环境缓存 IPC 配置（本项目默认是 ``runtime/ipc.token``）；而本脚本
+# 要在临时端口/临时令牌文件上跑，必须在 ``run_smoke()`` 里设置环境变量后，用
+# ``get_config(refresh=True)`` 重新加载配置再构造客户端，否则客户端读的是项目默认
+# 令牌，与服务端新生成的令牌不一致 → 每个命令都“IPC 令牌校验失败”。
 
 PY = sys.executable
 
@@ -67,6 +71,22 @@ def run_smoke() -> int:
         "TM_COLLECTOR__PURGE_INTERVAL_SECONDS": "0",
         "TM_LOGGING__LEVEL": "WARNING",
     })
+    # 本进程内客户端也要读到同样的端口/令牌文件：把环境变量同步进 os.environ，
+    # 让下方 get_config(refresh=True) 能覆盖 import 时缓存的项目默认配置。
+    os.environ.update({
+        "TM_IPC__PORT": str(port),
+        "TM_IPC__TOKEN_FILE": token_file,
+    })
+    # 见模块顶部说明：env 必须先设好，再用 get_config(refresh=True) 重新加载，
+    # 否则客户端仍用 import 时缓存的项目默认令牌路径。
+    from common.config import get_config
+    from common.protocol import ensure_token
+    from ui.ipc_client import IpcClient, IpcError  # noqa: E402
+    # 预写共享令牌文件：采集端子进程的 ensure_token() 会复用已存在的文件，
+    # 从而客户端构造时（同样读该文件）与服务端拿到同一个令牌。若等采集端
+    # 运行时才写，客户端可能早一步读到"文件还没生成/旧值"。
+    ensure_token(token_file)
+    cfg = get_config(refresh=True)
 
     log_path = os.path.join(tmp, "collector.log")
     say("启动采集服务", "端口 %d，数据库 %s" % (port, db_path))
@@ -79,7 +99,7 @@ def run_smoke() -> int:
             cwd=ROOT, env=env, stdout=log_file, stderr=subprocess.STDOUT,
         )
 
-    client = IpcClient(port=port, token=None, timeout=10.0)
+    client = IpcClient(port=port, token=None, timeout=10.0, config=cfg)
     try:
         # ---- 1. 就绪探测（也是"部署有没有起来"的判据）
         deadline = time.time() + 40
